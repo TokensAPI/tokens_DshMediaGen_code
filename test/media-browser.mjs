@@ -5,23 +5,62 @@ import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { transform } from 'esbuild'
+import { build, transform } from 'esbuild'
 import { chromium } from 'playwright'
-const app = process.env.TOKENSCOWORK_APP_DIR || '/Applications/TokensCowork.app/Contents/Resources/app'
-const web = path.join(app, 'node_modules/@deepseek-ai/dsh-web-frontend/dist')
-const html = await readFile(path.join(web, 'index.html'), 'utf8')
-const entry = /src="([^"]*assets\/index-[^"]+\.js)"/.exec(html)?.[1]
-assert.ok(entry)
-const index = await readFile(path.join(web, entry), 'utf8')
-const vendor = /from"\.\/(vendor-[^"]+\.js)"/.exec(index)?.[1]
-const boundary = /const [A-Za-z_$][\w$]*=globalThis\.dshDesktopBoot/.exec(index)
-const factory = /function ([A-Za-z_$][\w$]*)\(\)\{return\{react:/.exec(index)
-assert.ok(vendor && boundary && factory, 'Unknown host bootstrap; refusing to start host')
-const runtime = index.slice(0, boundary.index) + `window.__testModules=${factory[1]}();`
+
+// The 0.3 desktop bundles its bootstrap without a standalone vendor chunk.
+// Build just the public UI components from the matching staged checkout.
+async function sourceRuntime(root) {
+  const client = path.resolve(root, 'packages/client')
+  async function bundle(contents) {
+    const result = await build({
+      stdin: { contents, resolveDir: path.join(client, 'ui-user-questions') },
+      nodePaths: [path.resolve(root, 'node_modules/.pnpm/node_modules')],
+      loader: { '.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl' },
+      alias: { '@deepseek-ai/dsh-client-ui-primitives/client': path.join(client, 'ui-primitives/src/client/index.ts') },
+      outdir: 'out', bundle: true, format: 'esm', write: false,
+      define: { 'process.env.NODE_ENV': '"production"' },
+    })
+    return result.outputFiles.find(file => file.path.endsWith('.js')).text
+  }
+  const runtime = await bundle(`
+    import * as react from 'react'
+    import * as jsx from 'react/jsx-runtime'
+    import * as dom from 'react-dom/client'
+    import * as cordis from '@deepseek-ai/cordis'
+    import * as native from './src/client/index.ts'
+    import { PendingQuestion } from './src/client/contract/slots.ts'
+    window.__NativePendingQuestion = PendingQuestion
+    window.__definitions['@deepseek-ai/dsh-client-ui-user-questions'] = { factory: () => native }
+    window.__testModules = { react, 'react/jsx-runtime': jsx, 'react-dom/client': dom, '@deepseek-ai/cordis': cordis }
+  `)
+  const slotCoreSource = await bundle("export { SlotCore } from '../ui-slots/src/client/index.ts'")
+  return { runtime, slotCoreSource, extraRoutes: [] }
+}
+
+async function installedRuntime() {
+  const app = process.env.TOKENSCOWORK_APP_DIR || '/Applications/TokensCowork.app/Contents/Resources/app'
+  const web = path.join(app, 'node_modules/@deepseek-ai/dsh-web-frontend/dist')
+  const html = await readFile(path.join(web, 'index.html'), 'utf8')
+  const entry = /src="([^"]*assets\/index-[^"]+\.js)"/.exec(html)?.[1]
+  assert.ok(entry)
+  const index = await readFile(path.join(web, entry), 'utf8')
+  const vendor = /from"\.\/(vendor-[^"]+\.js)"/.exec(index)?.[1]
+  const boundary = /const [A-Za-z_$][\w$]*=globalThis\.dshDesktopBoot/.exec(index)
+  const factory = /function ([A-Za-z_$][\w$]*)\(\)\{return\{react:/.exec(index)
+  assert.ok(vendor && boundary && factory, 'Unknown host bootstrap; refusing to start host')
+  const runtime = index.slice(0, boundary.index) + `window.__testModules=${factory[1]}();`
+  const nativeQuestionSource = (await readFile(path.join(app, 'node_modules/@deepseek-ai/dsh-client-ui-user-questions/lib/client.js'), 'utf8'))
+    .replace('exports.apply = apply;', 'window.__NativePendingQuestion = PendingQuestion; exports.apply = apply;')
+  const slotCoreSource = await readFile(path.join(app, 'node_modules/@deepseek-ai/dsh-client-ui-slots/lib/index.js'), 'utf8')
+  const extraRoutes = [['/' + vendor, ['text/javascript', await readFile(path.join(web, 'assets', vendor))]]]
+  return { runtime, nativeQuestionSource, slotCoreSource, extraRoutes }
+}
+
+const { runtime, nativeQuestionSource, slotCoreSource, extraRoutes } = process.env.DSH_HOST_ROOT
+  ? await sourceRuntime(process.env.DSH_HOST_ROOT)
+  : await installedRuntime()
 const plugin = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
-const nativeQuestionSource = (await readFile(path.join(app, 'node_modules/@deepseek-ai/dsh-client-ui-user-questions/lib/client.js'), 'utf8'))
-  .replace('exports.apply = apply;', 'window.__NativePendingQuestion = PendingQuestion; exports.apply = apply;')
-const slotCoreSource = await readFile(path.join(app, 'node_modules/@deepseek-ai/dsh-client-ui-slots/lib/index.js'), 'utf8')
 const hostQuestionSets = {}
 const host = await import('../dist/index.js')
 for (const intent of ['image_gen', 'image_edit', 'video_gen']) {
@@ -44,7 +83,7 @@ for (const intent of ['image_gen', 'image_edit', 'video_gen']) {
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jT1sAAAAASUVORK5CYII='
 const testVideo = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=32x32:d=0.4', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'])
 const pageHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body style="background:#20232b;color:#eee;font:14px system-ui"><div id="root"></div><script>window.__definitions={};window.__ModuleLoader__={load(def){window.__definitions[def.id]=def}};</script><script type="module">
-await import('/runtime.js');for(const src of ['/plugin.js','/native-questions.js'])await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=reject;document.head.append(s)});
+await import('/runtime.js');for(const src of ${JSON.stringify(nativeQuestionSource ? ['/plugin.js', '/native-questions.js'] : ['/plugin.js'])})await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=reject;document.head.append(s)});
 const m=window.__testModules,React=m.react,entries=[],definitions=[],reads=[];window.__reads=reads;window.__answers=[];window.__cancels=0;
 const {SlotCore}=await import('/slots.js');const slotCore=new SlotCore();slotCore.register({name:'root',children:{'conversation.composer':{kind:'chain',scope:'session'},'conversation.chat.node':{kind:'keyed',scope:'session'},'tool.call.toolview':{kind:'keyed',scope:'session'}}},()=>null);
 const ctx=new m['@deepseek-ai/cordis'].Context();
@@ -70,7 +109,14 @@ window.__video=(language='zh')=>{const e=entries.find(e=>e.options.key==='tokens
 window.__dispose=()=>{window.__nativePending?.close();nativeCleanups.forEach(f=>f());ctx.fiber.dispose()};window.__ready=true;
 </script></body></html>`
 await transform(pageHtml.split('<script type="module">')[1].split('</script>')[0], { loader: 'js' })
-const routes = new Map([['/', ['text/html', pageHtml]], ['/runtime.js', ['text/javascript', runtime]], ['/plugin.js', ['text/javascript', plugin]], ['/native-questions.js', ['text/javascript', nativeQuestionSource]], ['/slots.js', ['text/javascript', slotCoreSource]], ['/'+vendor, ['text/javascript', await readFile(path.join(web, 'assets', vendor))]]])
+const routes = new Map([
+  ['/', ['text/html', pageHtml]],
+  ['/runtime.js', ['text/javascript', runtime]],
+  ['/plugin.js', ['text/javascript', plugin]],
+  ['/slots.js', ['text/javascript', slotCoreSource]],
+  ...extraRoutes,
+])
+if (nativeQuestionSource) routes.set('/native-questions.js', ['text/javascript', nativeQuestionSource])
 const server=createServer((req,res)=>{
  if(req.url.startsWith('/media-gen/video-stream?')){
    const range=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range||'');const start=range?Number(range[1]):0;const end=range&&range[2]?Math.min(Number(range[2]),testVideo.length-1):testVideo.length-1;
