@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.16
+
+- Support DSH `0.3.0-rc.3` in TokensCowork 0.8.6 while retaining the existing host ranges.
+
 ## 0.3.15
 
 - Select single-choice media options on mouse hover, retaining the selected value after the pointer leaves without advancing the wizard.
