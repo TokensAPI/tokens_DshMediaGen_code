@@ -6,10 +6,12 @@ This package is maintained under the `@tokensapi` npm scope and is derived from 
 
 ## Compatibility
 
-Version `0.3.16` declares compatibility with the DSH runtime lines used by supported TokensCowork releases:
+Version `0.3.16` declares support for the following TokensCowork runtimes without a version exemption:
 
-- DeepSeek Harness / DSH `0.1.0-rc.8`, `0.1.3-alpha.1`, `^0.1.5-rc.2` (TokensCowork 0.5.25), `0.2.1-rc.2` (TokensCowork 0.7.13 / 0.7.18), and `0.3.0-rc.3` (TokensCowork 0.8.6)
-- Cordis `>=4.0.1 <5`
+- TokensCowork `0.7.19`: DSH `0.2.1-rc.2`, Cordis `4.0.5`, React 18.
+- TokensCowork `0.8.3`: DSH `0.2.3-alpha.4`, Cordis `4.2.0-alpha.3`, React 19.
+- TokensCowork `0.8.6`: DSH `0.3.0-rc.3`, Cordis `4.2.1`.
+- Existing DSH declarations for `0.1.0-rc.8`, `0.1.3-alpha.1` and `^0.1.5-rc.2` are retained.
 - Node.js `^22.19.0 || >=24.0.0`
 
 The obsolete `@deepseek-ai/dsh-client-runtime` peer is not required by the client bundle and is not present in TokensCowork 0.5.1. Other DSH prerelease lines are not yet guaranteed.
@@ -130,7 +132,7 @@ pnpm run pack:dry
 
 ## Limitations
 
-- Version `0.3.16` supports the declared DSH runtime lines above; other prerelease lines require separate validation.
+- Other DSH prerelease lines require separate validation.
 - DSH `rc.8` has no video attachment type. The plugin therefore serves saved MP4 files through a restricted same-origin `/media-gen/videos/` route with byte-range support; remote TokensAPI URLs remain the fallback.
 - Public generation task endpoints do not directly accept Data URLs. Local images are converted and sent through TokensAPI presigned object storage before task submission.
 - Submission recovery state is currently process-local and is not written to a task journal. Restarting DSH/TokensCowork clears uncertain submissions that never returned a `task_id`; known task IDs remain recoverable when retained in conversation history.

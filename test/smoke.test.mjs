@@ -21,7 +21,7 @@ test('client bundle registers the published package name', async () => {
 
 test('package metadata covers supported TokensCowork runtimes without the obsolete client runtime peer', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-  const supportedRange = '0.1.0-rc.8 || 0.1.3-alpha.1 || ^0.1.5-rc.2 || 0.2.1-rc.2 || 0.3.0-rc.3'
+  const supportedRange = '0.1.0-rc.8 || 0.1.3-alpha.1 || ^0.1.5-rc.2 || 0.2.1-rc.2 || 0.2.3-alpha.4 || 0.3.0-rc.3'
   const runtimePeers = [
     '@deepseek-ai/dsh-credentials',
     '@deepseek-ai/dsh-tools',
@@ -34,7 +34,8 @@ test('package metadata covers supported TokensCowork runtimes without the obsole
   assert.ok(pkg.files.includes('docs/tokenscowork-0.5.25-0.7.13-compatibility.md'))
   assert.equal(pkg.dsh.engine, supportedRange)
   assert.equal(pkg.engines.dsh, supportedRange)
-  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '>=4.0.1 <5')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '>=4.0.1 <5 || 4.2.0-alpha.3')
+  assert.equal(pkg.peerDependencies.react, '^18.2.0 || ^19.0.0')
   for (const name of runtimePeers) assert.equal(pkg.peerDependencies[name], supportedRange)
   assert.equal(pkg.peerDependencies['@deepseek-ai/dsh-client-runtime'], undefined)
   assert.ok(!pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-runtime'))

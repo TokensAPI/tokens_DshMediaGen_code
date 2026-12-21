@@ -2,7 +2,7 @@
 
 ## 0.3.16
 
-- Support DSH `0.3.0-rc.3` in TokensCowork 0.8.6 while retaining the existing host ranges.
+- Support TokensCowork 0.8.3 (DSH 0.2.3-alpha.4, Cordis 4.2.0-alpha.3 and React 19) and 0.8.6 (DSH 0.3.0-rc.3), while retaining TokensCowork 0.7.19 and the existing compatibility declarations.
 
 ## 0.3.15
 
